@@ -1,5 +1,5 @@
 ### EduStream — requêtes de test (extension "REST Client" de VS Code, ou HTTP Client d'IntelliJ)
-### Tout passe par la GATEWAY (port 8080).
+#   Tout passe par la GATEWAY (port 8080).
 
 ### ===================== course-service (phase 1) =====================
 
@@ -54,13 +54,13 @@ GET http://localhost:8080/api/cours/1/inscriptions
 ### 11. Swagger : ouvrir dans le navigateur http://localhost:8080/swagger-ui.html
 
 ### ===================== événement CourseEnrolled (phase 2) =====================
-### Chaque inscription réussie (201) publie CourseEnrolled sur l'exchange edu.events,
-### routing key course.enrolled. Le voir : console RabbitMQ http://localhost:15672
-### (edustream / edustream_pwd) > Queues > exam.course-enrolled > Get messages.
-###
-### L'inscription est annulée et renvoie 503 si RabbitMQ ne confirme pas l'événement :
-###   - RabbitMQ arrêté (docker compose stop rabbitmq) ;
-###   - aucune queue liée à course.enrolled (exam-service n'a encore jamais démarré).
+#   Chaque inscription réussie (201) publie CourseEnrolled sur l'exchange edu.events,
+#   routing key course.enrolled. Le voir : console RabbitMQ http://localhost:15672
+#   (edustream / edustream_pwd) > Queues > exam.course-enrolled > Get messages.
+#  
+#   L'inscription est annulée et renvoie 503 si RabbitMQ ne confirme pas l'événement :
+#     - RabbitMQ arrêté (docker compose stop rabbitmq) ;
+#     - aucune queue liée à course.enrolled (exam-service n'a encore jamais démarré).
 
 ### 12. Inscription qui publie CourseEnrolled -> 201 (503 si RabbitMQ est arrêté)
 POST http://localhost:8080/api/cours/3/inscriptions
@@ -69,8 +69,8 @@ Content-Type: application/json
 { "etudiantId": 1003 }
 
 ### ===================== exam-service (phase 3a) =====================
-### Données de départ : l'étudiant 1001 est inscrit aux cours 1 et 2.
-### Examen 1 (cours 1) et examen 2 (cours 2) ouverts ; examen 3 clos.
+#   Données de départ : l'étudiant 1001 est inscrit aux cours 1 et 2.
+#   Examen 1 (cours 1) et examen 2 (cours 2) ouverts ; examen 3 clos.
 
 ### 13. Les examens du cours 1 -> 200 (questions sans les bonnes réponses)
 GET http://localhost:8080/api/examens?coursId=1
@@ -163,7 +163,7 @@ Content-Type: application/json
   "questions": [ { "enonce": "Q1", "choix": "A,B" } ] }
 
 ### ===================== événements d'exam-service (phase 3b) =====================
-### Console RabbitMQ : http://localhost:15672 (edustream / edustream_pwd), onglet Queues.
+#   Console RabbitMQ : http://localhost:15672 (edustream / edustream_pwd), onglet Queues.
 
 ### 29. CourseEnrolled -> réplique d'exam-service : inscrire 1004 au cours 1 (201)...
 POST http://localhost:8080/api/cours/1/inscriptions
@@ -178,30 +178,30 @@ Content-Type: application/json
 { "etudiantId": 1004 }
 
 ### 31. Remettre la copie -> 200 ; ExamSubmitted est publié sur exam.submitted.
-### Tant que grading-service n'existe pas (phase 4), aucune queue n'est liée : la copie reste
-### evenement_publie = false et la tâche de republication réessaie toutes les 10 s.
-### (Remplacer 2 par l'id renvoyé à la requête 30.)
+#   Si grading-service est arrêté, la copie attend dans grading.exam-submitted ; si RabbitMQ est
+#   arrêté, elle reste evenement_publie = false et la tâche de republication réessaie toutes les 10 s.
+#   (Sur des données neuves, la copie de 1004 porte l'id 2 ; sinon, prendre l'id renvoyé par la requête 30.)
 POST http://localhost:8080/api/copies/2/remise
 Content-Type: application/json
 
 { "etudiantId": 1004 }
 
 ### Panne du consommateur (scénario 2, côté inscriptions) :
-###   arrêter exam-service, inscrire 5 étudiants (requête 29 avec 1005..1009) :
-###   5 messages attendent dans exam.course-enrolled ; redémarrer exam-service : ils sont traités.
-###
-### Message en échec : publier depuis la console (Exchanges > edu.events > Publish message,
-###   routing key course.enrolled) un texte qui n'est pas du JSON : après 3 tentatives,
-###   il arrive dans exam.course-enrolled.dlq.
-###
-### Doublon : publier deux fois le même message, avec le même eventId :
-###   {"eventId":"11111111-2222-3333-4444-555555555555","type":"CourseEnrolled","version":1,
-###    "occurredAt":"2026-12-24T10:00:00Z","payload":{"inscriptionId":9001,"coursId":2,"etudiantId":4001}}
-###   (propriété content_type = application/json) : une seule inscription locale est créée.
+#     arrêter exam-service, inscrire 5 étudiants (requête 29 avec 1005..1009) :
+#     5 messages attendent dans exam.course-enrolled ; redémarrer exam-service : ils sont traités.
+#  
+#   Message en échec : publier depuis la console (Exchanges > edu.events > Publish message,
+#     routing key course.enrolled) un texte qui n'est pas du JSON : après 3 tentatives,
+#     il arrive dans exam.course-enrolled.dlq.
+#  
+#   Doublon : publier deux fois le même message, avec le même eventId :
+#     {"eventId":"11111111-2222-3333-4444-555555555555","type":"CourseEnrolled","version":1,
+#      "occurredAt":"2026-12-24T10:00:00Z","payload":{"inscriptionId":9001,"coursId":2,"etudiantId":4001}}
+#     (propriété content_type = application/json) : une seule inscription locale est créée.
 
 ### ===================== grading-service (phase 4) =====================
-### Corrigé de démonstration : examen 1 = Q1 "B" (6 pts), Q2 "A,C" (8 pts), Q3 "A" (6 pts).
-### L'examen 2 n'a PAS de corrigé (scénario 3).
+#   Corrigé de démonstration : examen 1 = Q1 "B" (6 pts), Q2 "A,C" (8 pts), Q3 "A" (6 pts).
+#   L'examen 2 n'a PAS de corrigé (scénario 3).
 
 ### 32. Le corrigé de l'examen 1 (vue enseignant ; exam-service ne le connaît pas) -> 200
 GET http://localhost:8080/api/corriges/examens/1
@@ -215,8 +215,8 @@ Content-Type: application/json
                  { "questionId": 8, "bonneReponse": "A,C", "points": 10 } ] }
 
 ### --- Scénario 1 : flux nominal (après les requêtes 15 à 25, la copie 1 est remise) ---
-### ExamSubmitted -> grading-service corrige (Q1 C faux, Q2 A,C juste, Q3 vide : 8/20)
-### -> ExamGraded -> exam-service passe la copie 1 à CORRIGEE.
+#   ExamSubmitted -> grading-service corrige (Q1 C faux, Q2 A,C juste, Q3 vide : 8/20)
+#   -> ExamGraded -> exam-service passe la copie 1 à CORRIGEE.
 
 ### 34. La copie est CORRIGEE, avec son noteId (sans la valeur) -> 200
 GET http://localhost:8080/api/copies/1?etudiantId=1001
@@ -228,7 +228,7 @@ GET http://localhost:8080/api/notes/examens/1
 GET http://localhost:8080/api/notes/etudiants/1001
 
 ### 37. Publier les notes de l'examen 1 -> 200 {"notesPubliees": n} ; un GradePublished par note.
-### (503 tant qu'aucune queue n'écoute grade.published : notification-service arrive en phase 5)
+#   (503 si RabbitMQ ne confirme pas : aucune note n'est alors rendue visible)
 POST http://localhost:8080/api/notes/examens/1/publication
 Content-Type: application/json
 
@@ -253,8 +253,21 @@ Content-Type: application/json
 GET http://localhost:8080/api/notes/1/historique
 
 ### --- Scénario 2 : arrêter grading-service, remettre 5 copies : 5 messages attendent dans
-###     grading.exam-submitted (console 15672) ; redémarrer : 5 notes sont créées.
-### --- Scénario 3 : remettre une copie de l'examen 2 (sans corrigé) : le journal de grading-service
-###     affiche "tentative 1/3", "2/3", "3/3", puis le message est dans grading.exam-submitted.dlq.
-### --- Scénario 4 : republier un ExamSubmitted avec le même eventId (console > Exchanges >
-###     edu.events > Publish, routing key exam.submitted) : "doublon ignoré", une seule note.
+#       grading.exam-submitted (console 15672) ; redémarrer : 5 notes sont créées.
+#   --- Scénario 3 : remettre une copie de l'examen 2 (sans corrigé) : le journal de grading-service
+#       affiche "tentative 1/3", "2/3", "3/3", puis le message est dans grading.exam-submitted.dlq.
+#   --- Scénario 4 : republier un ExamSubmitted avec le même eventId (console > Exchanges >
+#       edu.events > Publish, routing key exam.submitted) : "doublon ignoré", une seule note.
+
+### ===================== notification-service (phase 5) =====================
+
+### 42. Les notifications de l'étudiant 1001 -> 200 : "publiée", puis "modifiée" après l'ajustement 39
+GET http://localhost:8080/api/notifications/etudiants/1001
+
+### 43. Étudiant sans notification -> 200 []
+GET http://localhost:8080/api/notifications/etudiants/9999
+
+### --- Désordre : publier depuis la console (routing key grade.published) une révision plus ancienne
+#       que la dernière connue, avec un nouvel eventId : "révision ignorée", aucune notification.
+#       {"eventId":"bbbbbbbb-0000-0000-0000-000000000001","type":"GradePublished","version":1,
+#        "occurredAt":"2026-12-24T10:00:00Z","payload":{"noteId":1,"examenId":1,"etudiantId":1001,"valeur":8.00,"revision":1}}

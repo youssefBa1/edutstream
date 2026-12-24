@@ -213,4 +213,27 @@ INSERT INTO corrige (examen_id, question_id, bonne_reponse, points, enseignant_i
     (1, 3, 'A',   6, 1),
     (3, 6, 'A',  20, 1);
 
--- La base edustream_notifications est remplie en phase 5.
+-- =====================================================================
+-- Base du service Notifications (notification-service)
+-- =====================================================================
+USE edustream_notifications;
+
+-- Un message par note publiée, puis un par ajustement d'une note déjà publiée.
+CREATE TABLE notification (
+    id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+    etudiant_id    BIGINT       NOT NULL,       -- identifiant de l'annuaire : pas de clé étrangère
+    note_id        BIGINT       NOT NULL,       -- note de grading-service : pas de clé étrangère
+    examen_id      BIGINT       NOT NULL,
+    revision       INT          NOT NULL,       -- révision de la note annoncée par GradePublished
+    valeur         DECIMAL(5,2) NOT NULL,
+    message        VARCHAR(255) NOT NULL,
+    date_creation  DATETIME     NOT NULL,
+    CONSTRAINT uk_notification UNIQUE (note_id, revision),   -- une seule notification par version de note
+    INDEX idx_notification_etudiant (etudiant_id)
+);
+
+CREATE TABLE evenement_traite (
+    event_id         VARCHAR(36) PRIMARY KEY,
+    type             VARCHAR(30) NOT NULL,
+    date_traitement  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
