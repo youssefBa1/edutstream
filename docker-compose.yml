@@ -1,14 +1,34 @@
-# EduStream — infrastructure du prototype (partie B)
+# EduStream — prototype de la partie B : tout le système en une commande.
 #
-#   docker compose up -d      démarre MySQL et RabbitMQ
-#   docker compose down       arrête (les données sont gardées)
-#   docker compose down -v    arrête ET efface les données : le script SQL sera rejoué
-#                             au prochain démarrage (à faire après chaque modification du script)
+#   docker compose up -d --build   construit les images et démarre tout (premier lancement : quelques minutes)
+#   docker compose ps              état des conteneurs (colonne STATUS : "healthy" = prêt)
+#   docker compose logs -f grading-service       journal d'un service
+#   docker compose stop grading-service          arrêter un consommateur (scénario 2)
+#   docker compose start grading-service         le redémarrer
+#   docker compose down            arrête tout (les données sont gardées)
+#   docker compose down -v         arrête tout ET efface les données : démarrage à froid au prochain "up"
 #
-# Les services Spring Boot seront ajoutés ici en phase 6 ; d'ici là, on les lance depuis l'IDE.
+# Développement depuis l'IDE : ne démarrer que l'infrastructure,
+#   docker compose up -d mysql rabbitmq
+# puis lancer les services depuis l'IDE (ils utilisent localhost, voir application.properties).
+#
+# Seule la gateway (8080) est publiée sur la machine, comme dans la vue physique du dossier.
+# Exceptions pour la démonstration : la console RabbitMQ (15672) et MySQL (3306).
+
+x-service: &service
+  restart: unless-stopped
+  environment: &env
+    TZ: Africa/Tunis                    # heure locale des services (la base reste en UTC)
+    SPRING_RABBITMQ_HOST: rabbitmq
+  depends_on: &infra
+    mysql:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
 
 services:
 
+  # ---------------------------------------------------------------- infrastructure
   mysql:
     image: mysql:8.0
     container_name: edustream-mysql
@@ -37,7 +57,7 @@ services:
       RABBITMQ_DEFAULT_USER: edustream
       RABBITMQ_DEFAULT_PASS: edustream_pwd
     ports:
-      - "5672:5672"     # AMQP (services)
+      - "5672:5672"     # AMQP (services lancés depuis l'IDE)
       - "15672:15672"   # console de gestion : http://localhost:15672
     volumes:
       - edustream_rabbitmq_data:/var/lib/rabbitmq
@@ -46,6 +66,96 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  # ---------------------------------------------------------------- services
+  # Ordre de démarrage : chaque service déclare les queues qu'il CONSOMME. Un producteur attend
+  # donc que le consommateur de ses événements soit prêt, sinon RabbitMQ n'aurait aucune queue où
+  # router le message (publication refusée par "mandatory", voir EvenementPublisher).
+
+  exam-service:                         # consomme CourseEnrolled et ExamGraded
+    <<: *service
+    build: ./exam-service
+    container_name: edustream-exam
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/edustream_examens?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+    healthcheck: &health
+      test: ["CMD", "curl", "-fs", "http://localhost:8082/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  notification-service:                 # consomme GradePublished
+    <<: *service
+    build: ./notification-service
+    container_name: edustream-notification
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/edustream_notifications?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fs", "http://localhost:8084/actuator/health"]
+
+  course-service:                       # publie CourseEnrolled -> attend exam-service
+    <<: *service
+    build: ./course-service
+    container_name: edustream-course
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/edustream_cours?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+    depends_on:
+      <<: *infra
+      exam-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health"]
+
+  grading-service:                      # consomme ExamSubmitted ; publie ExamGraded et GradePublished
+    <<: *service
+    build: ./grading-service
+    container_name: edustream-grading
+    environment:
+      <<: *env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/edustream_notes?serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+    depends_on:
+      <<: *infra
+      exam-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fs", "http://localhost:8083/actuator/health"]
+
+  api-gateway:                          # point d'entrée unique : http://localhost:8080
+    build: ./api-gateway
+    container_name: edustream-gateway
+    restart: unless-stopped
+    environment:
+      TZ: Africa/Tunis
+      SERVICE_COURS_URL: http://course-service:8081
+      SERVICE_EXAMENS_URL: http://exam-service:8082
+      SERVICE_NOTES_URL: http://grading-service:8083
+      SERVICE_NOTIFICATIONS_URL: http://notification-service:8084
+      # Le navigateur arrive par le réseau Docker (172.x) : la gateway doit lui faire confiance
+      # pour transmettre les en-têtes X-Forwarded-* (adresses correctes dans Swagger).
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_TRUSTED_PROXIES: 127\.0\.0\.1|0:0:0:0:0:0:0:1|172\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+
+    ports:
+      - "8080:8080"
+    depends_on:
+      course-service:
+        condition: service_healthy
+      exam-service:
+        condition: service_healthy
+      grading-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
 
 volumes:
   edustream_mysql_data:
