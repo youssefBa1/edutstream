@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
  *
  *   /docs/cours/v3/api-docs    ->  course-service  /v3/api-docs
  *   /docs/examens/v3/api-docs  ->  exam-service    /v3/api-docs
+ *   /docs/notes/v3/api-docs    ->  grading-service /v3/api-docs
  */
 @Configuration
 public class DocsRoutesConfig {
@@ -20,7 +21,8 @@ public class DocsRoutesConfig {
     @Bean
     public RouteLocator docsRoutes(RouteLocatorBuilder builder,
                                    @Value("${service.cours.url}") String coursUrl,
-                                   @Value("${service.examens.url}") String examensUrl) {
+                                   @Value("${service.examens.url}") String examensUrl,
+                                   @Value("${service.notes.url}") String notesUrl) {
         return builder.routes()
                 .route("docs-cours", r -> r.path("/docs/cours/**")
                         .filters(f -> f.rewritePath("/docs/cours/(?<segment>.*)", "/${segment}"))
@@ -28,6 +30,9 @@ public class DocsRoutesConfig {
                 .route("docs-examens", r -> r.path("/docs/examens/**")
                         .filters(f -> f.rewritePath("/docs/examens/(?<segment>.*)", "/${segment}"))
                         .uri(examensUrl))
+                .route("docs-notes", r -> r.path("/docs/notes/**")
+                        .filters(f -> f.rewritePath("/docs/notes/(?<segment>.*)", "/${segment}"))
+                        .uri(notesUrl))
                 .build();
     }
 }

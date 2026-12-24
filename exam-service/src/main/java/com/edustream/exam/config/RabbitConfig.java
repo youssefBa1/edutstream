@@ -19,6 +19,8 @@ import org.springframework.context.annotation.Configuration;
  *                                        | échec après 3 tentatives
  *   edu.dlx    --exam.course-enrolled--> exam.course-enrolled.dlq
  *
+ *   edu.events --exam.graded-->     exam.exam-graded      (consommée ici, DLQ exam.exam-graded.dlq)
+ *
  * exam-service PUBLIE aussi ExamSubmitted (routing key exam.submitted) : la queue
  * grading.exam-submitted appartient à son consommateur, grading-service.
  * Chaque service déclare les queues qu'il consomme ; les déclarations sont idempotentes.
@@ -33,6 +35,9 @@ public class RabbitConfig {
     public static final String Q_COURSE_ENROLLED = "exam.course-enrolled";
 
     public static final String RK_EXAM_SUBMITTED = "exam.submitted";
+
+    public static final String RK_EXAM_GRADED = "exam.graded";
+    public static final String Q_EXAM_GRADED = "exam.exam-graded";
 
     /** Exchange topic durable, partagé par tous les services EduStream. */
     @Bean
@@ -68,6 +73,30 @@ public class RabbitConfig {
     @Bean
     public Binding courseEnrolledDlqBinding() {
         return BindingBuilder.bind(courseEnrolledDlq()).to(deadLetterExchange()).with(Q_COURSE_ENROLLED);
+    }
+
+    /** Queue durable : les corrections attendent ici si exam-service est arrêté. */
+    @Bean
+    public Queue examGradedQueue() {
+        return QueueBuilder.durable(Q_EXAM_GRADED)
+                .withArgument("x-dead-letter-exchange", DLX)
+                .withArgument("x-dead-letter-routing-key", Q_EXAM_GRADED)
+                .build();
+    }
+
+    @Bean
+    public Queue examGradedDlq() {
+        return QueueBuilder.durable(Q_EXAM_GRADED + ".dlq").build();
+    }
+
+    @Bean
+    public Binding examGradedBinding() {
+        return BindingBuilder.bind(examGradedQueue()).to(exchange()).with(RK_EXAM_GRADED);
+    }
+
+    @Bean
+    public Binding examGradedDlqBinding() {
+        return BindingBuilder.bind(examGradedDlq()).to(deadLetterExchange()).with(Q_EXAM_GRADED);
     }
 
     /** Messages en JSON, dates ISO-8601 (ObjectMapper de Spring Boot). */

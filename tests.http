@@ -198,3 +198,63 @@ Content-Type: application/json
 ###   {"eventId":"11111111-2222-3333-4444-555555555555","type":"CourseEnrolled","version":1,
 ###    "occurredAt":"2026-12-24T10:00:00Z","payload":{"inscriptionId":9001,"coursId":2,"etudiantId":4001}}
 ###   (propriété content_type = application/json) : une seule inscription locale est créée.
+
+### ===================== grading-service (phase 4) =====================
+### Corrigé de démonstration : examen 1 = Q1 "B" (6 pts), Q2 "A,C" (8 pts), Q3 "A" (6 pts).
+### L'examen 2 n'a PAS de corrigé (scénario 3).
+
+### 32. Le corrigé de l'examen 1 (vue enseignant ; exam-service ne le connaît pas) -> 200
+GET http://localhost:8080/api/corriges/examens/1
+
+### 33. Déposer un corrigé (examen 4 créé par la requête 27) -> 201 ; une seconde fois -> 409
+POST http://localhost:8080/api/corriges
+Content-Type: application/json
+
+{ "examenId": 4, "enseignantId": 3,
+  "questions": [ { "questionId": 7, "bonneReponse": "B", "points": 10 },
+                 { "questionId": 8, "bonneReponse": "A,C", "points": 10 } ] }
+
+### --- Scénario 1 : flux nominal (après les requêtes 15 à 25, la copie 1 est remise) ---
+### ExamSubmitted -> grading-service corrige (Q1 C faux, Q2 A,C juste, Q3 vide : 8/20)
+### -> ExamGraded -> exam-service passe la copie 1 à CORRIGEE.
+
+### 34. La copie est CORRIGEE, avec son noteId (sans la valeur) -> 200
+GET http://localhost:8080/api/copies/1?etudiantId=1001
+
+### 35. Vue enseignant : la note, statut CORRIGEE -> 200
+GET http://localhost:8080/api/notes/examens/1
+
+### 36. EF4 — vue étudiant AVANT publication : liste vide -> 200 []
+GET http://localhost:8080/api/notes/etudiants/1001
+
+### 37. Publier les notes de l'examen 1 -> 200 {"notesPubliees": n} ; un GradePublished par note.
+### (503 tant qu'aucune queue n'écoute grade.published : notification-service arrive en phase 5)
+POST http://localhost:8080/api/notes/examens/1/publication
+Content-Type: application/json
+
+{ "enseignantId": 1 }
+
+### 38. Vue étudiant APRÈS publication -> 200, la note est visible
+GET http://localhost:8080/api/notes/etudiants/1001
+
+### 39. EF5 — ajuster la note : révision +1, nouvelle ligne d'historique, nouveau GradePublished -> 200
+POST http://localhost:8080/api/notes/1/ajustements
+Content-Type: application/json
+
+{ "valeur": 12, "motif": "Question 3 : réponse B acceptée après réclamation", "enseignantId": 1 }
+
+### 40. Même valeur -> 409
+POST http://localhost:8080/api/notes/1/ajustements
+Content-Type: application/json
+
+{ "valeur": 12, "motif": "doublon", "enseignantId": 1 }
+
+### 41. Historique complet de la note (insertion seule) -> 200
+GET http://localhost:8080/api/notes/1/historique
+
+### --- Scénario 2 : arrêter grading-service, remettre 5 copies : 5 messages attendent dans
+###     grading.exam-submitted (console 15672) ; redémarrer : 5 notes sont créées.
+### --- Scénario 3 : remettre une copie de l'examen 2 (sans corrigé) : le journal de grading-service
+###     affiche "tentative 1/3", "2/3", "3/3", puis le message est dans grading.exam-submitted.dlq.
+### --- Scénario 4 : republier un ExamSubmitted avec le même eventId (console > Exchanges >
+###     edu.events > Publish, routing key exam.submitted) : "doublon ignoré", une seule note.

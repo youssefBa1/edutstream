@@ -31,10 +31,10 @@ public class Copie {
     private LocalDateTime dateRemise;
 
     @Column(name = "evenement_publie", nullable = false)
-    private boolean evenementPublie;        // ExamSubmitted confirmé par RabbitMQ (phase 3b)
+    private boolean evenementPublie;        // ExamSubmitted confirmé par RabbitMQ
 
     @Column(name = "note_id")
-    private Long noteId;                    // note de grading-service, reçue par ExamGraded (phase 3b)
+    private Long noteId;                    // note de grading-service, reçue par ExamGraded (sans sa valeur)
 
     @OneToMany(mappedBy = "copie")
     private List<Reponse> reponses = new ArrayList<>();
@@ -61,4 +61,5 @@ public class Copie {
 
     public void setStatut(StatutCopie statut) { this.statut = statut; }
     public void setDateRemise(LocalDateTime dateRemise) { this.dateRemise = dateRemise; }
+    public void setNoteId(Long noteId) { this.noteId = noteId; }
 }

@@ -21,7 +21,7 @@ CREATE USER IF NOT EXISTS 'notes_user'@'%'         IDENTIFIED BY 'notes_pwd';
 CREATE USER IF NOT EXISTS 'notifications_user'@'%' IDENTIFIED BY 'notifications_pwd';
 GRANT ALL PRIVILEGES ON edustream_cours.*         TO 'cours_user'@'%';
 GRANT ALL PRIVILEGES ON edustream_examens.*       TO 'examens_user'@'%';
-GRANT ALL PRIVILEGES ON edustream_notes.*         TO 'notes_user'@'%';
+-- notes_user : droits table par table, donnés après la création des tables (historique en insertion seule)
 GRANT ALL PRIVILEGES ON edustream_notifications.* TO 'notifications_user'@'%';
 FLUSH PRIVILEGES;
 
@@ -146,5 +146,71 @@ INSERT INTO inscription_locale (inscription_id, cours_id, etudiant_id) VALUES
     (1, 1, 1001),
     (2, 2, 1001);
 
--- Les tables des bases edustream_notes et edustream_notifications
--- sont ajoutées avec leur service (phases 4 et 5).
+-- =====================================================================
+-- Base du service Correction (grading-service)
+-- Le corrigé n'existe QUE ici : exam-service, exposé aux étudiants, ne le voit jamais.
+-- =====================================================================
+USE edustream_notes;
+
+-- Le corrigé d'un examen : une ligne par question.
+CREATE TABLE corrige (
+    id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+    examen_id      BIGINT       NOT NULL,       -- examen d'exam-service : pas de clé étrangère
+    question_id    BIGINT       NOT NULL,       -- question d'exam-service : pas de clé étrangère
+    bonne_reponse  VARCHAR(50)  NOT NULL,       -- ex. "B" ou "A,C"
+    points         DECIMAL(5,2) NOT NULL,
+    enseignant_id  BIGINT       NOT NULL,
+    date_depot     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_corrige UNIQUE (examen_id, question_id)
+);
+
+CREATE TABLE note (
+    id                BIGINT AUTO_INCREMENT PRIMARY KEY,
+    copie_id          BIGINT       NOT NULL,    -- copie d'exam-service : pas de clé étrangère
+    examen_id         BIGINT       NOT NULL,
+    etudiant_id       BIGINT       NOT NULL,
+    valeur            DECIMAL(5,2) NOT NULL,    -- sur 20 ; valeur courante, chaque version est dans historique_note
+    statut            VARCHAR(20)  NOT NULL,    -- CORRIGEE, PUBLIEE
+    revision          INT          NOT NULL,    -- 1 à la correction, +1 à chaque ajustement
+    date_correction   DATETIME     NOT NULL,
+    date_publication  DATETIME,
+    CONSTRAINT uk_note_copie UNIQUE (copie_id),               -- jamais deux notes pour une même copie
+    INDEX idx_note_examen (examen_id, statut),
+    INDEX idx_note_etudiant (etudiant_id, statut)
+);
+
+-- EF5 : toute modification de note est gardée (qui, quand, ancienne et nouvelle valeur, motif).
+-- Insertion seule : le compte notes_user n'a que SELECT et INSERT sur cette table (voir plus bas).
+CREATE TABLE historique_note (
+    id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
+    note_id            BIGINT       NOT NULL,
+    revision           INT          NOT NULL,
+    ancienne_valeur    DECIMAL(5,2),            -- NULL pour la correction automatique
+    nouvelle_valeur    DECIMAL(5,2) NOT NULL,
+    motif              VARCHAR(255) NOT NULL,
+    auteur             VARCHAR(50)  NOT NULL,   -- "correction automatique" ou "enseignant 12"
+    date_modification  DATETIME     NOT NULL,
+    CONSTRAINT fk_historique_note FOREIGN KEY (note_id) REFERENCES note (id),
+    CONSTRAINT uk_historique UNIQUE (note_id, revision)
+);
+
+CREATE TABLE evenement_traite (
+    event_id         VARCHAR(36) PRIMARY KEY,
+    type             VARCHAR(30) NOT NULL,
+    date_traitement  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON edustream_notes.corrige          TO 'notes_user'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON edustream_notes.note             TO 'notes_user'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON edustream_notes.evenement_traite TO 'notes_user'@'%';
+GRANT SELECT, INSERT                 ON edustream_notes.historique_note  TO 'notes_user'@'%';
+FLUSH PRIVILEGES;
+
+-- Corrigés de démonstration (20 points par examen). L'examen 2 n'a PAS de corrigé : scénario 3 (DLQ).
+INSERT INTO corrige (examen_id, question_id, bonne_reponse, points, enseignant_id) VALUES
+    (1, 1, 'B',   6, 1),
+    (1, 2, 'A,C', 8, 1),
+    (1, 3, 'A',   6, 1),
+    (3, 6, 'A',  20, 1);
+
+-- La base edustream_notifications est remplie en phase 5.

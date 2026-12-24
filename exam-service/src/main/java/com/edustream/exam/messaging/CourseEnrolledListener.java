@@ -2,8 +2,11 @@ package com.edustream.exam.messaging;
 
 import com.edustream.exam.config.RabbitConfig;
 import com.edustream.exam.service.InscriptionLocaleService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.retry.support.RetrySynchronizationManager;
 import org.springframework.stereotype.Component;
 
 /**
@@ -14,6 +17,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class CourseEnrolledListener {
+
+    private static final Logger log = LoggerFactory.getLogger(CourseEnrolledListener.class);
 
     private final InscriptionLocaleService service;
 
@@ -28,6 +33,17 @@ public class CourseEnrolledListener {
                 || evenement.payload().etudiantId() == null) {
             throw new AmqpRejectAndDontRequeueException("CourseEnrolled invalide ou version inconnue : " + evenement);
         }
-        service.enregistrer(evenement);
+        try {
+            service.enregistrer(evenement);
+        } catch (RuntimeException e) {
+            log.warn("CourseEnrolled {} : tentative {}/3 échouée : {}", evenement.eventId(), tentative(), e.getMessage());
+            throw e;
+        }
+    }
+
+    /** Numéro de la tentative en cours (1, 2 ou 3), pour suivre le retry dans les journaux. */
+    private static int tentative() {
+        return RetrySynchronizationManager.getContext() == null ? 1
+                : RetrySynchronizationManager.getContext().getRetryCount() + 1;
     }
 }
