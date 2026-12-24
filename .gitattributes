@@ -1,0 +1,5 @@
+# Fins de ligne LF dans le dépôt et à l'extraction : mvnw et les scripts doivent tourner
+# dans les conteneurs Linux (phase 6). Seuls les .cmd Windows gardent CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.jar binary

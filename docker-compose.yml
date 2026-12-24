@@ -1,0 +1,52 @@
+# EduStream — infrastructure du prototype (partie B)
+#
+#   docker compose up -d      démarre MySQL et RabbitMQ
+#   docker compose down       arrête (les données sont gardées)
+#   docker compose down -v    arrête ET efface les données : le script SQL sera rejoué
+#                             au prochain démarrage (à faire après chaque modification du script)
+#
+# Les services Spring Boot seront ajoutés ici en phase 6 ; d'ici là, on les lance depuis l'IDE.
+
+services:
+
+  mysql:
+    image: mysql:8.0
+    container_name: edustream-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root_pwd
+      # Les 4 bases, les 4 comptes et les tables sont créés par le script monté ci-dessous.
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./infra/mysql/edustream-mysql.sql:/docker-entrypoint-initdb.d/edustream-mysql.sql:ro
+      - edustream_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot_pwd"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    container_name: edustream-rabbitmq
+    restart: unless-stopped
+    environment:
+      # Le compte "guest" n'accepte que les connexions locales au conteneur :
+      # on crée un compte dédié, utilisé par les services et la console.
+      RABBITMQ_DEFAULT_USER: edustream
+      RABBITMQ_DEFAULT_PASS: edustream_pwd
+    ports:
+      - "5672:5672"     # AMQP (services)
+      - "15672:15672"   # console de gestion : http://localhost:15672
+    volumes:
+      - edustream_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  edustream_mysql_data:
+  edustream_rabbitmq_data:
