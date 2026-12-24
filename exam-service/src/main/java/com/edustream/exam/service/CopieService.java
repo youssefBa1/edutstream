@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,15 +40,17 @@ public class CopieService {
     private final ReponseRepository reponseRepository;
     private final InscriptionLocaleRepository inscriptionRepository;
     private final ExamenService examenService;
+    private final ApplicationEventPublisher evenementsInternes;
 
     public CopieService(CopieRepository copieRepository, QuestionRepository questionRepository,
                         ReponseRepository reponseRepository, InscriptionLocaleRepository inscriptionRepository,
-                        ExamenService examenService) {
+                        ExamenService examenService, ApplicationEventPublisher evenementsInternes) {
         this.copieRepository = copieRepository;
         this.questionRepository = questionRepository;
         this.reponseRepository = reponseRepository;
         this.inscriptionRepository = inscriptionRepository;
         this.examenService = examenService;
+        this.evenementsInternes = evenementsInternes;
     }
 
     /**
@@ -124,19 +127,31 @@ public class CopieService {
     /**
      * UC4 — remettre la copie : EN_COURS -> SOUMISE. La copie est ensuite figée (EF3).
      * Idempotent : une copie déjà remise est renvoyée telle quelle (double clic, nouvelle tentative).
-     * Phase 3b : publication de ExamSubmitted vers grading-service.
+     * Après le commit, ExamSubmitted est publié vers grading-service (PublicationCopieService).
      */
     @Transactional
     public Copie remettre(Long copieId, Long etudiantId) {
         Copie copie = copieRepository.findByIdPourModification(copieId)
                 .orElseThrow(() -> new CopieIntrouvableException(copieId));
         verifierProprietaire(copie, etudiantId);
+        soumettre(copie);
+        return copie;
+    }
+
+    /** Remise automatique à l'heure de fin (appelée par TachesPlanifiees). Sans effet si la copie est déjà remise. */
+    @Transactional
+    public void remettreAutomatiquement(Long copieId) {
+        copieRepository.findByIdPourModification(copieId).ifPresent(this::soumettre);
+    }
+
+    /** EN_COURS -> SOUMISE, puis annonce la remise : ExamSubmitted partira une fois la transaction validée. */
+    private void soumettre(Copie copie) {
         if (!copie.getStatut().peutPasserA(StatutCopie.SOUMISE)) {
-            return copie;                                     // déjà SOUMISE ou CORRIGEE
+            return;                                           // déjà SOUMISE ou CORRIGEE
         }
         copie.setStatut(StatutCopie.SOUMISE);
         copie.setDateRemise(LocalDateTime.now());
-        return copie;
+        evenementsInternes.publishEvent(new CopieRemise(copie.getId()));
     }
 
     private void verifierProprietaire(Copie copie, Long etudiantId) {

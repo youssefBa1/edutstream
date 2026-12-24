@@ -161,3 +161,40 @@ Content-Type: application/json
 
 { "coursId": 3, "titre": "Quiz", "dateDebut": "2027-01-02T08:00:00", "dateFin": "2027-01-01T10:00:00",
   "questions": [ { "enonce": "Q1", "choix": "A,B" } ] }
+
+### ===================== événements d'exam-service (phase 3b) =====================
+### Console RabbitMQ : http://localhost:15672 (edustream / edustream_pwd), onglet Queues.
+
+### 29. CourseEnrolled -> réplique d'exam-service : inscrire 1004 au cours 1 (201)...
+POST http://localhost:8080/api/cours/1/inscriptions
+Content-Type: application/json
+
+{ "etudiantId": 1004 }
+
+### 30. ...puis, une seconde plus tard, 1004 peut ouvrir sa copie de l'examen 1 (200 ; 403 avant l'événement)
+POST http://localhost:8080/api/examens/1/copies
+Content-Type: application/json
+
+{ "etudiantId": 1004 }
+
+### 31. Remettre la copie -> 200 ; ExamSubmitted est publié sur exam.submitted.
+### Tant que grading-service n'existe pas (phase 4), aucune queue n'est liée : la copie reste
+### evenement_publie = false et la tâche de republication réessaie toutes les 10 s.
+### (Remplacer 2 par l'id renvoyé à la requête 30.)
+POST http://localhost:8080/api/copies/2/remise
+Content-Type: application/json
+
+{ "etudiantId": 1004 }
+
+### Panne du consommateur (scénario 2, côté inscriptions) :
+###   arrêter exam-service, inscrire 5 étudiants (requête 29 avec 1005..1009) :
+###   5 messages attendent dans exam.course-enrolled ; redémarrer exam-service : ils sont traités.
+###
+### Message en échec : publier depuis la console (Exchanges > edu.events > Publish message,
+###   routing key course.enrolled) un texte qui n'est pas du JSON : après 3 tentatives,
+###   il arrive dans exam.course-enrolled.dlq.
+###
+### Doublon : publier deux fois le même message, avec le même eventId :
+###   {"eventId":"11111111-2222-3333-4444-555555555555","type":"CourseEnrolled","version":1,
+###    "occurredAt":"2026-12-24T10:00:00Z","payload":{"inscriptionId":9001,"coursId":2,"etudiantId":4001}}
+###   (propriété content_type = application/json) : une seule inscription locale est créée.
